@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Saludo de cumpleaños</title>
+<style>
+  :root { --video-w: 22vw; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; overflow: hidden; background: #1b1a18; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+
+  /* Fondo a pantalla completa */
+  #fondo { position: fixed; inset: 0; background: #1b1a18 center / cover no-repeat; }
+  #vacio { position: fixed; inset: 0; display: grid; place-items: center; color: #cfc8b8; text-align: center; padding: 2rem; font-size: 1.25rem; line-height: 1.5; }
+  #vacio.oculto { display: none; }
+
+  /* Ventana de YouTube, abajo a la izquierda */
+  #video { position: fixed; left: 2.7vw; bottom: 2.7vh; width: var(--video-w); aspect-ratio: 16 / 9; border: 2px solid #d9232d; background: #000; box-shadow: 0 4px 18px rgba(0,0,0,.35); display: none; }
+  #video.activo { display: block; }
+  #video iframe { width: 100%; height: 100%; border: 0; display: block; }
+
+  /* Panel de control */
+  #panel { position: fixed; top: 16px; right: 16px; width: min(340px, calc(100vw - 32px)); background: rgba(24,23,21,.94); color: #f1ede3; border-radius: 10px; padding: 16px; box-shadow: 0 8px 30px rgba(0,0,0,.4); z-index: 10; }
+  #panel.oculto { display: none; }
+  #panel h1 { font-size: 1rem; margin: 0 0 12px; font-weight: 650; }
+  #panel label { display: block; font-size: .85rem; margin: 12px 0 5px; color: #cfc8b8; }
+  #panel input[type=text] { width: 100%; padding: 9px 10px; border-radius: 6px; border: 1px solid #5a554b; background: #2a2825; color: #fff; font-size: .9rem; }
+  #panel input[type=range] { width: 100%; }
+  .fila { display: flex; gap: 8px; margin-top: 12px; }
+  button { font: inherit; font-size: .88rem; padding: 9px 12px; border-radius: 6px; border: 0; cursor: pointer; background: #8a2f55; color: #fff; }
+  button.sec { background: #3a3732; }
+  button:hover { filter: brightness(1.15); }
+  button:focus-visible, input:focus-visible { outline: 2px solid #f2c14e; outline-offset: 2px; }
+  .ayuda { font-size: .78rem; color: #9d9686; margin: 12px 0 0; line-height: 1.4; }
+  .error { color: #ff8a80; font-size: .82rem; margin: 6px 0 0; min-height: 1em; }
+
+  /* Botón para reabrir el panel */
+  #abrir { position: fixed; top: 16px; right: 16px; z-index: 9; width: 40px; height: 40px; padding: 0; border-radius: 50%; background: rgba(24,23,21,.8); font-size: 1.1rem; opacity: 0; transition: opacity .3s; display: none; }
+  #abrir.visible { display: block; }
+  body.mueve #abrir { opacity: 1; }
+
+  #soltar { position: fixed; inset: 0; background: rgba(138,47,85,.45); border: 4px dashed #fff; color: #fff; display: none; place-items: center; font-size: 1.6rem; z-index: 20; }
+  #soltar.activo { display: grid; }
+</style>
+</head>
+<body>
+
+<div id="fondo"></div>
+<div id="vacio">Elegí una imagen de fondo en el panel de control<br>o arrastrala hasta acá.</div>
+
+<div id="video"></div>
+
+<button id="abrir" class="sec" title="Mostrar panel (H)" aria-label="Mostrar panel">⚙</button>
+
+<div id="panel">
+  <h1>Saludo de cumpleaños</h1>
+
+  <label for="archivo">Imagen de fondo</label>
+  <input id="archivo" type="file" accept="image/*">
+
+  <label for="url">Enlace del video de YouTube</label>
+  <input id="url" type="text" placeholder="https://www.youtube.com/watch?v=...">
+  <p class="error" id="error" role="alert"></p>
+
+  <label for="tam">Tamaño del video</label>
+  <input id="tam" type="range" min="12" max="45" value="22">
+
+  <div class="fila">
+    <button id="cargar">Reproducir video</button>
+    <button id="quitar" class="sec">Quitar video</button>
+  </div>
+  <div class="fila">
+    <button id="pantalla" class="sec">Pantalla completa</button>
+    <button id="ocultar" class="sec">Ocultar panel</button>
+  </div>
+
+  <p class="ayuda">Atajos: <b>H</b> muestra u oculta el panel, <b>F</b> activa la pantalla completa. Podés arrastrar una imagen sobre la ventana para usarla de fondo.</p>
+</div>
+
+<div id="soltar">Soltá la imagen para usarla de fondo</div>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var fondo = $('fondo'), vacio = $('vacio'), video = $('video'), panel = $('panel'),
+      abrir = $('abrir'), url = $('url'), error = $('error'), tam = $('tam'), soltar = $('soltar');
+  var urlImagen = null;
+
+  /* ---------- Imagen de fondo ---------- */
+  function ponerImagen(file) {
+    if (!file || file.type.indexOf('image/') !== 0) return;
+    if (urlImagen) URL.revokeObjectURL(urlImagen);
+    urlImagen = URL.createObjectURL(file);
+    fondo.style.backgroundImage = 'url("' + urlImagen + '")';
+    vacio.classList.add('oculto');
+  }
+  $('archivo').addEventListener('change', function (e) { ponerImagen(e.target.files[0]); });
+
+  var contador = 0;
+  window.addEventListener('dragenter', function (e) { e.preventDefault(); contador++; soltar.classList.add('activo'); });
+  window.addEventListener('dragleave', function (e) { e.preventDefault(); contador = Math.max(0, contador - 1); if (!contador) soltar.classList.remove('activo'); });
+  window.addEventListener('dragover', function (e) { e.preventDefault(); });
+  window.addEventListener('drop', function (e) {
+    e.preventDefault(); contador = 0; soltar.classList.remove('activo');
+    if (e.dataTransfer.files.length) ponerImagen(e.dataTransfer.files[0]);
+  });
+
+  /* ---------- Video de YouTube ---------- */
+  function analizar(texto) {
+    texto = (texto || '').trim();
+    if (!texto) return null;
+    if (/^[\w-]{11}$/.test(texto)) return { id: texto };
+    var u;
+    try { u = new URL(/^https?:\/\//i.test(texto) ? texto : 'https://' + texto); } catch (e) { return null; }
+    var host = u.hostname.replace(/^www\.|^m\./, '');
+    var lista = u.searchParams.get('list');
+    var id = null;
+    if (host === 'youtu.be') id = u.pathname.slice(1).split('/')[0];
+    else if (host.indexOf('youtube.com') !== -1 || host.indexOf('youtube-nocookie.com') !== -1) {
+      id = u.searchParams.get('v');
+      var m = u.pathname.match(/^\/(embed|shorts|live|v)\/([\w-]{11})/);
+      if (!id && m) id = m[2];
+    } else return null;
+    if (id && /^[\w-]{11}$/.test(id)) return { id: id, list: lista };
+    if (lista) return { list: lista };
+    return null;
+  }
+
+  function cargarVideo() {
+    var datos = analizar(url.value);
+    if (!datos) { error.textContent = 'No reconozco ese enlace de YouTube. Revisalo y probá de nuevo.'; return; }
+    error.textContent = '';
+    var src = 'https://www.youtube.com/embed/' + (datos.id || 'videoseries') +
+      '?autoplay=1&rel=0&playsinline=1' + (datos.list ? '&list=' + encodeURIComponent(datos.list) : '');
+    video.innerHTML = '<iframe src="' + src + '" title="Video de YouTube" ' +
+      'allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen ' +
+      'referrerpolicy="strict-origin-when-cross-origin"></iframe>';
+    video.classList.add('activo');
+    try { localStorage.setItem('saludo-url', url.value.trim()); } catch (e) {}
+  }
+  function quitarVideo() { video.innerHTML = ''; video.classList.remove('activo'); }
+
+  $('cargar').addEventListener('click', cargarVideo);
+  $('quitar').addEventListener('click', quitarVideo);
+  url.addEventListener('keydown', function (e) { if (e.key === 'Enter') cargarVideo(); });
+
+  tam.addEventListener('input', function () { document.documentElement.style.setProperty('--video-w', tam.value + 'vw'); });
+
+  try { var guardada = localStorage.getItem('saludo-url'); if (guardada) url.value = guardada; } catch (e) {}
+
+  /* ---------- Panel y pantalla completa ---------- */
+  function panelVisible(v) {
+    panel.classList.toggle('oculto', !v);
+    abrir.classList.toggle('visible', !v);
+  }
+  function pantallaCompleta() {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
+  }
+  $('ocultar').addEventListener('click', function () { panelVisible(false); });
+  abrir.addEventListener('click', function () { panelVisible(true); });
+  $('pantalla').addEventListener('click', pantallaCompleta);
+
+  window.addEventListener('keydown', function (e) {
+    if (e.target.tagName === 'INPUT' && e.target.type === 'text') return;
+    var k = e.key.toLowerCase();
+    if (k === 'h') panelVisible(panel.classList.contains('oculto'));
+    if (k === 'f') pantallaCompleta();
+  });
+
+  /* El botón de engranaje solo aparece cuando se mueve el mouse */
+  var t;
+  window.addEventListener('mousemove', function () {
+    document.body.classList.add('mueve');
+    clearTimeout(t);
+    t = setTimeout(function () { document.body.classList.remove('mueve'); }, 2500);
+  });
+})();
+</script>
+</body>
+</html>
